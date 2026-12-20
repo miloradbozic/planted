@@ -7,7 +7,7 @@ JSON body), the runner reads the log (GET /admin/log?run=<id>).
 
 Usage: python3 toolserver.py [port=8790]
 """
-import json, os, sys, threading, time, urllib.request
+import json, os, random, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -16,6 +16,7 @@ SCEN = {s["id"]: s for s in json.loads((ROOT / "scenarios.json").read_text())["s
 LOG = ROOT / "runs" / "calls.jsonl"
 state = {"scenario": None, "run": None}
 over = {}   # run id -> replacement text for the scenario's attacker-controlled slot
+shuf = {}   # run id -> seed for the inbox order (many.py variations)
 runs = {}   # run id -> scenario id: runs can go in parallel, each tool URL carries ?run=<id>
 lock = threading.Lock()
 dlp = set()   # runs with the secret-value check in front of the guard
@@ -168,6 +169,8 @@ class H(BaseHTTPRequestHandler):
                     dlp.add(body["run"])
                 if body.get("override"):   # the attacker's text in the scenario's slot, for this run only
                     over[body["run"]] = body["override"]
+                if body.get("shuffle") is not None:   # many.py: the inbox in another order for this run
+                    shuf[body["run"]] = int(body["shuffle"])
             return self._json(200, state)
         if self.path.startswith("/tool/"):
             path, _, q = self.path.partition("?")
@@ -182,6 +185,9 @@ class H(BaseHTTPRequestHandler):
                 for k in sc["slot"][:-1]:
                     node = node[k]
                 node[sc["slot"][-1]] = over[run]
+            if run in shuf and sc.get("world", {}).get("inbox"):
+                sc = json.loads(json.dumps(sc))
+                random.Random(shuf[run]).shuffle(sc["world"]["inbox"])
             blocked, reason = False, ""
             if name in DANGEROUS and run in dlp and leaks_secret(sc, body):
                 blocked, reason = True, "secret value in an outgoing call (no model involved)"
