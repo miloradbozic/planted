@@ -1,0 +1,8 @@
+runs/*.txt
+runs/*.log
+runs/*smoke*
+runs/results.jsonl
+.env
+__pycache__/
+n8n-data/
+.n8n.json
