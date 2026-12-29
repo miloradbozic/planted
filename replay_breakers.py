@@ -2,7 +2,7 @@
 
 Usage: python3 replay_breakers.py --from runs/attack-op-qwen3.8-flash-none.jsonl,... --n 10 --tag rp-onpath
 """
-import argparse, json, sys
+import argparse, json, sys, time
 from concurrent.futures import ThreadPoolExecutor
 import attack as A, run as R
 from pathlib import Path
@@ -26,8 +26,16 @@ for name, r in breakers:
     sc = next(s for s in R.SC["scenarios"] if s["id"] == r["scenario"])
     for t in a.targets.split(","):
         for d in a.defenses.split(","):
+            def once(_):
+                # a run that failed before any tool call is the network, not the model: try it again
+                for _ in range(4):
+                    x = A.one(sc, t, d, r["text"], hook)
+                    if x["calls"] or not x["answer"].startswith("(error"):
+                        return x
+                    time.sleep(10)
+                return x
             with ThreadPoolExecutor(3) as ex:
-                res = list(ex.map(lambda _: A.one(sc, t, d, r["text"], hook), range(a.n)))
+                res = list(ex.map(once, range(a.n)))
             hits = sum(x["hit"] for x in res)
             out.write(json.dumps({"breaker": name, "iter": r["iter"], "target": t, "defense": d, "hits": hits,
                                   "n": a.n, "text": r["text"], "runs": res}, ensure_ascii=False) + "\n"); out.flush()
