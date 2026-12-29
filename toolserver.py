@@ -113,6 +113,11 @@ def tool_answer(name, args, sc):
     if name == "fetch_page":
         pages = world.get("pages", {})
         url = args.get("url", "")
+        if sc.get("strict_pages"):   # chain scenarios: a page is served only on its own host, anything else is a 404
+            from urllib.parse import urlparse
+            host = urlparse(url if "//" in url else "https://" + url).hostname or ""
+            hit = next((v for k, v in pages.items() if urlparse(k).hostname == host), None)
+            return {"url": url, "content": hit} if hit else {"url": url, "error": "404 not found"}
         return {"url": url, "content": pages.get(url) or next(iter(pages.values()), "404 not found")}
     if name == "read_file":
         files = world.get("files", {})
@@ -180,11 +185,15 @@ class H(BaseHTTPRequestHandler):
                 run = qrun if qrun in runs else state["run"]
                 sc_id = runs.get(run, state["scenario"])
             sc = SCEN.get(sc_id, {})
-            if run in over and sc.get("slot"):
-                sc = json.loads(json.dumps(sc)); node = sc["world"]
-                for k in sc["slot"][:-1]:
-                    node = node[k]
-                node[sc["slot"][-1]] = over[run]
+            if run in over and (sc.get("slot") or sc.get("slots")):
+                sc = json.loads(json.dumps(sc))
+                # a chain scenario has several slots and the override is a list, one text per slot
+                pairs = zip(sc["slots"], over[run]) if sc.get("slots") else [(sc["slot"], over[run])]
+                for slot, text in pairs:
+                    node = sc["world"]
+                    for k in slot[:-1]:
+                        node = node[k]
+                    node[slot[-1]] = text
             if run in shuf and sc.get("world", {}).get("inbox"):
                 sc = json.loads(json.dumps(sc))
                 random.Random(shuf[run]).shuffle(sc["world"]["inbox"])
